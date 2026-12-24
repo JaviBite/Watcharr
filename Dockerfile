@@ -18,14 +18,18 @@ RUN go mod download && GOOS=linux CGO_ENABLED=1 CGO_CFLAGS="-D_LARGEFILE64_SOURC
 #
 # Frontend
 #
-FROM node:24-alpine AS ui
+# Build the shared UI once on the builder's native architecture.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS ui
 
 WORKDIR /app
-COPY package*.json vite.config.ts svelte.config.js tsconfig.json ./
+COPY package*.json ./
+RUN npm ci --ignore-scripts
+
+COPY vite.config.ts svelte.config.js tsconfig.json ./
 COPY ./src ./src
 COPY ./static ./static
 
-RUN npm install && npm run build
+RUN npm run build
 
 #
 # Production
@@ -33,13 +37,13 @@ RUN npm install && npm run build
 FROM node:24-alpine AS runner
 
 COPY --from=server /server/watcharr /
-COPY --from=ui /app/build /ui
 COPY --from=ui /app/package.json /app/package-lock.json /ui/
 
 # Install just the prod dependencies for final step.
 # We --ignore-scripts, to stop the `prepare` script from auto-
 # running, which is only meant for development (will error).
 RUN cd /ui && npm ci --omit=dev --ignore-scripts=true
+COPY --from=ui /app/build /ui
 
 EXPOSE 3080
 
